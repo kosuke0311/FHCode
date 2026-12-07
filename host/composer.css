@@ -34,7 +34,8 @@
     display: none !important;
 }
 .fhcode-composer .chat-secondary-generic-chips.fhcode-options[data-open] {
-    position: fixed;
+    /* The frosted-glass theme positions native action widgets relatively. This popup must stay out of the composer layout. */
+    position: fixed !important;
     display: flex !important;
     flex-direction: column;
     align-items: stretch;

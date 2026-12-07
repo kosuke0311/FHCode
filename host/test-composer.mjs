@@ -12,11 +12,12 @@ test('composer keeps named settings in one keyboard-accessible menu and preserve
     const source = name=>pathToFileURL(fileURLToPath(new URL(name,import.meta.url))).href;
     const html = path.join(dir,'test.html');
     fs.writeFileSync(html, `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="${source('./composer.css')}">
-    <style>.interactive-input-part{transform:translate(30px,60px);margin:90px 0 0 300px}</style>
+    <style>.interactive-input-part{position:fixed;bottom:72px;left:300px;width:380px;transform:translate(30px,10px)}</style>
     <style>.action-widget{font:13px "Segoe UI";border-radius:7px;padding:4px;background:var(--vscode-menu-background)}
     .agent-sessions-workbench .action-widget{--vscode-menu-background:var(--vscode-agentsPanel-background)}
     .agent-host-chat-input-picker-host-progress_updates a{font:11px monospace}</style>
-    <main class="agent-sessions-workbench" style="--vscode-agentsPanel-background:rgb(35,38,43)">
+    <style>.monaco-workbench.modern-ui-frosted-glass:not(.hc-black):not(.hc-light) .action-widget:not(.action-list-submenu-panel){position:relative}</style>
+    <main class="agent-sessions-workbench monaco-workbench modern-ui-frosted-glass" style="--vscode-agentsPanel-background:rgb(35,38,43)">
     <div class="action-widget" id="native-menu">Agent</div><div class="interactive-input-part"><div class="chat-input-container"><div class="chat-input-toolbars">
     <div class="chat-input-toolbar">Model</div><div class="chat-execute-toolbar">Send</div></div></div>
     <div class="chat-secondary-toolbar"><div class="chat-secondary-generic-chips">
@@ -29,7 +30,10 @@ test('composer keeps named settings in one keyboard-accessible menu and preserve
             if(!toggle) throw Error('settings button missing from composer toolbar');
             const chip=input.querySelector('[aria-label^="進捗メッセージ"]');
             if(chip.getClientRects().length) throw Error('unlabeled value visible outside composer');
+            const composer=input.querySelector('.chat-input-container');
+            const closedBottom=composer.getBoundingClientRect().bottom;
             toggle.click();
+            if(Math.abs(composer.getBoundingClientRect().bottom-closedBottom)>1) throw Error('opening settings lifts the composer');
             if(toggle.getAttribute('aria-expanded')!=='true'||!chip.getClientRects().length) throw Error('native option hidden');
             if(!chip.closest('[data-fhcode-label="進捗メッセージ"]')) throw Error('no visible setting label');
             const panel=chip.closest('.fhcode-options');
@@ -44,6 +48,7 @@ test('composer keeps named settings in one keyboard-accessible menu and preserve
             if(chip.getBoundingClientRect().width < menu.width - 26) throw Error('only the value is clickable');
             let count=0;chip.onclick=()=>count++;chip.click();if(count!==1) throw Error('native action disconnected');
             document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+            if(Math.abs(composer.getBoundingClientRect().bottom-closedBottom)>1) throw Error('closing settings shifts the composer');
             if(toggle.getAttribute('aria-expanded')!=='false'||document.activeElement!==toggle) throw Error('Escape/focus');
             toggle.click();document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
             if(toggle.getAttribute('aria-expanded')!=='false') throw Error('outside click');
