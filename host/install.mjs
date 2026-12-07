@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
 const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const app=path.join(root,'.build','FHCode','resources','app');
+const dist = process.argv[2] ? path.resolve(process.argv[2]) : path.join(root,'.build','FHCode');
+const app = path.join(dist,'resources','app');
 const target=path.join(app,'out','vs','platform','agentHost','node','agentHostMain.js');
 const originalHash='85ba8e9397c3dd3cece569daf2bacd5dcb5f3e3b066b25f02e975333bd2a8317';
 const original=fs.readFileSync(target,'utf8');
@@ -24,7 +25,6 @@ function writeAtomic(dest,data){
 for(const name of ['freehand.mjs','acp.mjs','toolProgress.mjs']) writeAtomic(path.join(path.dirname(target),name),fs.readFileSync(new URL(name,import.meta.url)));
 writeAtomic(target,header+pristine.replace(before,()=>after));
 // Keep the original VSCodium executable for its CLI and use the same editor image for Explorer launches.
-const dist = path.dirname(path.dirname(app));
 const desktopExe = path.join(dist, 'FHCode.exe');
 if (!fs.existsSync(desktopExe)) {
     const pending = desktopExe + '.tmp';

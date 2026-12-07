@@ -94,6 +94,6 @@ def check(runtime, installed, force=False):
 
 if __name__ == "__main__":
     try:
-        check(ROOT / ".runtime", importlib.metadata.version("freehand-ai"), "--force" in sys.argv)
+        check(Path(os.environ.get("FHCODE_RUNTIME_DATA", ROOT / ".runtime")), importlib.metadata.version("freehand-ai"), "--force" in sys.argv)
     except Exception as error:
         print(f"Freehand update skipped; keeping the installed runtime: {error}", file=sys.stderr)

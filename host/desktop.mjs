@@ -4,8 +4,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+let startWorkbench = true;
 if (path.basename(process.execPath).toLowerCase() === 'fhcode.exe') {
-    const runtime = fileURLToPath(new URL('../../../../../runtime/', import.meta.url));
+    const bundled = path.join(process.resourcesPath, 'fhcode');
+    const release = fs.existsSync(path.join(bundled, 'FirstRun.ps1'));
+    const runtime = release ? bundled : fileURLToPath(new URL('../../../../../runtime/', import.meta.url));
     const profile = path.join(process.env.LOCALAPPDATA, 'FHCode');
     process.env.FHCODE_RUNTIME = runtime;
     function addDefault(flag, value) {
@@ -18,12 +21,31 @@ if (path.basename(process.execPath).toLowerCase() === 'fhcode.exe') {
     addDefault('--extensions-dir', path.join(profile, 'Extensions'));
     addDefault('--locale', 'ja');
     addDefault('--agents');
-    // Runtime.ps1 serializes installation and atomically publishes a validated update for later hosts.
     const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const updater = spawn(powershell, ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File',
-        path.join(runtime, 'Runtime.ps1'), '-Action', 'Prepare'], {windowsHide:true, stdio:'ignore'});
-    updater.on('error', error => console.warn('Freehand update check:', error.message));
-    updater.unref();
+    if (release) {
+        const data = path.join(profile, 'Runtime');
+        process.env.FHCODE_RUNTIME_DATA = data;
+        const prepare = process.argv.includes('--fhcode-prepare');
+        const marker = path.join(data, 'release-v1.ready');
+        const initialized = fs.existsSync(marker) && fs.readFileSync(marker,'utf8').toLowerCase() === process.execPath.toLowerCase() &&
+            fs.existsSync(path.join(data, 'cpython', 'python.exe'));
+        if (prepare || process.argv.includes('--accounts') || !initialized) {
+            startWorkbench = false;
+            const { setup } = await import('../../fhcode/setup.mjs');
+            const { app, dialog } = await import('electron');
+            // Electron emits ready after the ESM entry point finishes evaluating.
+            setup({runtime, profile, powershell, prepare}).then(() => app.exit(0), error => {
+                if (!prepare) dialog.showErrorBox('FHCode', error.message);
+                console.error(error.message);
+                app.exit(1);
+            });
+        }
+    }
+    if (startWorkbench) {
+        const updater = spawn(powershell, ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File',
+            path.join(runtime, 'Runtime.ps1'), '-Action', 'Prepare'], {windowsHide:true, stdio:'ignore'});
+        updater.on('error', error => console.warn('Freehand update check:', error.message));
+        updater.unref();
+    }
 }
-
-await import('./main.js');
+if (startWorkbench) await import('./main.js');

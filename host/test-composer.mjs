@@ -13,7 +13,11 @@ test('composer keeps named settings in one keyboard-accessible menu and preserve
     const html = path.join(dir,'test.html');
     fs.writeFileSync(html, `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="${source('./composer.css')}">
     <style>.interactive-input-part{transform:translate(30px,60px);margin:90px 0 0 300px}</style>
-    <div class="interactive-input-part"><div class="chat-input-container"><div class="chat-input-toolbars">
+    <style>.action-widget{font:13px "Segoe UI";border-radius:7px;padding:4px;background:var(--vscode-menu-background)}
+    .agent-sessions-workbench .action-widget{--vscode-menu-background:var(--vscode-agentsPanel-background)}
+    .agent-host-chat-input-picker-host-progress_updates a{font:11px monospace}</style>
+    <main class="agent-sessions-workbench" style="--vscode-agentsPanel-background:rgb(35,38,43)">
+    <div class="action-widget" id="native-menu">Agent</div><div class="interactive-input-part"><div class="chat-input-container"><div class="chat-input-toolbars">
     <div class="chat-input-toolbar">Model</div><div class="chat-execute-toolbar">Send</div></div></div>
     <div class="chat-secondary-toolbar"><div class="chat-secondary-generic-chips">
     <div class="agent-host-chat-input-picker-host-progress_updates"><div><a role="button" tabindex="0" aria-label="進捗メッセージ: オン">オン</a></div></div>
@@ -28,6 +32,13 @@ test('composer keeps named settings in one keyboard-accessible menu and preserve
             toggle.click();
             if(toggle.getAttribute('aria-expanded')!=='true'||!chip.getClientRects().length) throw Error('native option hidden');
             if(!chip.closest('[data-fhcode-label="進捗メッセージ"]')) throw Error('no visible setting label');
+            const panel=chip.closest('.fhcode-options');
+            for(const color of ['rgb(35, 38, 43)','rgb(241, 242, 244)']){
+                document.querySelector('main').style.setProperty('--vscode-agentsPanel-background',color);
+                const native=getComputedStyle(document.querySelector('#native-menu'));
+                if(getComputedStyle(panel).backgroundColor!==native.backgroundColor || getComputedStyle(panel).borderRadius!==native.borderRadius ||
+                   getComputedStyle(chip).fontFamily!==native.fontFamily || getComputedStyle(chip).fontSize!==native.fontSize) throw Error('menu differs from native picker theme');
+            }
             const anchor=toggle.getBoundingClientRect(), menu=chip.closest('.fhcode-options').getBoundingClientRect();
             if(Math.abs(menu.right-anchor.right)>2 || Math.abs(menu.bottom-anchor.top+8)>2) throw Error('popup detached from button');
             if(chip.getBoundingClientRect().width < menu.width - 26) throw Error('only the value is clickable');

@@ -19,10 +19,11 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
     const id = account === 'copilot' ? 'freehand' : 'freehand-chatgpt';
     const service = account === 'copilot' ? 'GitHub Copilot' : 'ChatGPT';
     const displayName = 'FreeHands (' + service + ')';
-    const pointer = path.join(runtime, '.runtime', 'active-runtime.txt');
+    const runtimeData = process.env.FHCODE_RUNTIME_DATA || path.join(runtime, '.runtime');
+    const pointer = path.join(runtimeData, 'active-runtime.txt');
     const slot = fs.existsSync(pointer) ? fs.readFileSync(pointer, 'utf8').trim() : 'cpython';
     if (slot !== 'cpython' && !/^versions\/\d+(?:\.\d+){1,3}-[0-9a-f]{32}$/.test(slot)) throw Error('Invalid Freehand runtime selection.');
-    const python = path.join(runtime, '.runtime', slot, 'python.exe');
+    const python = path.join(runtimeData, slot, 'python.exe');
     const adapter = path.join(runtime, 'windows_acp.py');
     function pickerModels(rows) {
         const choices = new Map([['auto', {slug:'auto',name:'Auto'}]]);

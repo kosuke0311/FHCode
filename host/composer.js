@@ -33,7 +33,7 @@
     function detach(input, entry) {
         if (entry === open) close();
         entry.button.remove();
-        entry.panel.classList.remove('fhcode-options');
+        entry.panel.classList.remove('fhcode-options', 'action-widget');
         entry.panel.removeAttribute('aria-label');
         entry.panel.removeAttribute('role');
         for (const key of ['width', 'top', 'left']) entry.panel.style.removeProperty(key);
@@ -76,7 +76,7 @@
             button.append(icon, Object.assign(document.createElement('span'), {textContent:'設定'}));
             toolbar.insertBefore(button, toolbar.querySelector(':scope > .chat-execute-toolbar'));
             input.classList.add('fhcode-composer');
-            panel.classList.add('fhcode-options');
+            panel.classList.add('fhcode-options', 'action-widget');
             panel.setAttribute('role','group');
             panel.setAttribute('aria-label','FreeHands の設定');
             const state = {button,panel};

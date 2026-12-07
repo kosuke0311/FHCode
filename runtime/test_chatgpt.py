@@ -37,7 +37,7 @@ class SubscriptionRoutes(unittest.TestCase):
         self.assertTrue(plan_signs(saved))
         loaded = Chat(io.BytesIO())
         loaded.attach("session/load", {**self.params, "sessionId": sid})
-        with self.assertRaisesRegex(ValueError, "FHCode-ChatGPT.cmd"):
+        with self.assertRaisesRegex(ValueError, "FHCode[.]exe"):
             loaded.dispatch({"id": 1, "method": "session/prompt",
                              "params": {"sessionId": sid, "prompt": [{"type": "text", "text": "test"}]}})
         with self.assertRaisesRegex(ValueError, "another provider"):

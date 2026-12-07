@@ -18,7 +18,7 @@ try {
     await provider.chats.createChat(chat, {}, {model:{id:'initial-model'}});
     const dir = path.join(root, 'freehand-chatgpt-chats');
     async function verify(turn, model) {
-        await assert.rejects(provider.chats.sendMessage(chat, 'offline test', undefined, [], turn), /FHCode-ChatGPT.cmd/);
+        await assert.rejects(provider.chats.sendMessage(chat, 'offline test', undefined, [], turn), /FHCode\.exe/);
         const name = fs.readdirSync(dir).find(entry => entry.endsWith('.json'));
         const {sid} = JSON.parse(fs.readFileSync(path.join(dir,name)));
         const config = JSON.parse(fs.readFileSync(path.join(root,'home','sessions',sid,'config.json')));

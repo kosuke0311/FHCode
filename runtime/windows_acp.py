@@ -161,7 +161,7 @@ class Chat:
             if self.prompt_id is not None:
                 raise ValueError("A prompt is already running.")
             if self.account == "chatgpt" and not auth.Store().has_login():
-                raise ValueError("Sign in with FHCode-ChatGPT.cmd, grant ChatGPT plan access, and resend your message.")
+                raise ValueError("Open FHCode アカウント from Start (FHCode.exe --accounts), choose ChatGPT and grant plan access, then resend your message.")
             parts = []
             for block in args["prompt"]:
                 if block["type"] == "text":

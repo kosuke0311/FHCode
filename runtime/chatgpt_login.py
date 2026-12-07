@@ -16,7 +16,7 @@ def main():
 
     account, _ = auth.login(store)
     if not account.get("plan_usage"):
-        raise auth.AuthError("Plan usage was not granted. Run FHCode-ChatGPT.cmd again to grant access.")
+        raise auth.AuthError("Plan usage was not granted. Open FHCode アカウント from Start (FHCode.exe --accounts) and select ChatGPT to grant access.")
     print("Freehand is signed in to ChatGPT.")
 
 
