@@ -14,9 +14,10 @@ class Emitter {
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fhcode-smoke-'));
 const runtime = fileURLToPath(new URL('../runtime', import.meta.url));
-const options = { Emitter, observableValue: (_name, value) => value, profile, runtime };
+const account = process.argv[2] ?? 'copilot';
+const options = { account, Emitter, observableValue: (_name, value) => value, profile, runtime };
 const provider = createFreehandProvider(options);
-const chat = 'freehand:/smoke';
+const chat = provider.id + ':/smoke';
 const actions = [];
 provider.onDidChatProgress(event => actions.push(event.action));
 const deadline = setTimeout(() => { console.error('Timed out waiting for FreeHands'); process.exit(1); }, 180000);
@@ -35,7 +36,7 @@ try {
     } finally {
         reopened.dispose();
     }
-    console.log('FreeHands replied with FHCODE_OK, completed the turn and restored its transcript.');
+    console.log(provider.getDescriptor().displayName + ' replied with FHCODE_OK, completed the turn and restored its transcript.');
 } finally {
     clearTimeout(deadline);
     await provider.shutdown();

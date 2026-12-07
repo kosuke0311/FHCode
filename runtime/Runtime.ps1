@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Prepare', 'Login')]
-    [string]$Action = 'Prepare'
+    [string]$Action = 'Prepare',
+    [ValidateSet('Copilot','ChatGPT')][string]$Provider = 'Copilot'
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -108,7 +109,10 @@ try {
     try {
         Install-Runtime
     } finally { $setupLock.Dispose() }
-    if ($Action -eq 'Login') {
+    if ($Action -eq 'Login' -and $Provider -eq 'ChatGPT') {
+        & $python (Join-Path $root 'chatgpt_login.py')
+        Check-Exit 'ChatGPT sign-in'
+    } elseif ($Action -eq 'Login') {
         if (-not (Confirm-CopilotLogin)) {
             $cli = Join-Path $runtime "node_modules\@github\copilot-win32-$arch\copilot.exe"
             if (-not (Test-Path -LiteralPath $cli)) {

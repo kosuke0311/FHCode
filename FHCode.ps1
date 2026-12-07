@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([ValidateSet('Start','Prepare','Login')][string]$Action='Start',[string]$Folder)
+param([ValidateSet('Start','Prepare','Login')][string]$Action='Start',[string]$Folder,
+      [ValidateSet('Copilot','ChatGPT')][string]$Provider='Copilot')
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 $build=Join-Path $root '.build'
@@ -17,7 +18,7 @@ try {
     if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { throw 'FHCode currently supports Windows x64.' }
     if ($Folder) { $Folder=(Resolve-Path -LiteralPath $Folder).Path; if (-not [IO.Directory]::Exists($Folder)){throw 'Choose an existing folder.'} }
     $runtimeAction=if ($Action -eq 'Prepare'){'Prepare'}else{'Login'}
-    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $runtime 'Runtime.ps1') -Action $runtimeAction
+    & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $runtime 'Runtime.ps1') -Action $runtimeAction -Provider $Provider
     if ($LASTEXITCODE){throw 'Freehand runtime setup failed.'}
     if ($Action -eq 'Login'){return}
     [IO.Directory]::CreateDirectory($build) | Out-Null

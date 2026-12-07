@@ -3,12 +3,16 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { AcpClient } from './acp.mjs';
 
-export function createFreehandProvider({ Emitter, observableValue, profile, runtime }) {
+export function createFreehandProvider({ Emitter, observableValue, profile, runtime, account = 'copilot' }) {
+    if (!['copilot', 'chatgpt'].includes(account)) throw Error('Unknown FreeHands account type.');
+    const id = account === 'copilot' ? 'freehand' : 'freehand-chatgpt';
+    const service = account === 'copilot' ? 'GitHub Copilot' : 'ChatGPT';
+    const displayName = 'FreeHands (' + service + ')';
     const signals = new Emitter();
     const unused = new Emitter();
     const active = new Map();
     const clients = new Map();
-    const store = path.join(profile, 'freehand-chats');
+    const store = path.join(profile, id + '-chats');
     fs.mkdirSync(store, { recursive: true });
     const file = chat => path.join(store, createHash('sha256').update(chat.toString()).digest('hex') + '.json');
     function read(chat) {
@@ -65,9 +69,10 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         let state = 'error';
         try {
             await acp.request('initialize',{protocolVersion:1,clientCapabilities:{}});
-            if (record.sid) await acp.request('session/load',{cwd,sessionId:record.sid,mcpServers:[]});
+            const sessionParams = {cwd, mcpServers:[], _meta:{'fhcode/account':account}};
+            if (record.sid) await acp.request('session/load',{...sessionParams, sessionId:record.sid});
             else {
-                record.sid = (await acp.request('session/new',{cwd,mcpServers:[]})).sessionId;
+                record.sid = (await acp.request('session/new',sessionParams)).sessionId;
                 record.cwd = cwd;
                 if (!turn.disposed) save(chat,record);
             }
@@ -87,9 +92,9 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         if (turn) { turn.cancelled=true; if (turn.sid) turn.acp.cancel(turn.sid); }
     }
     return {
-        id:'freehand', agentHostCapabilities:{workspaceConversion:false},
-        getDescriptor:()=>({provider:'freehand',displayName:'FreeHands',description:'Freehand on Windows with GitHub Copilot'}),
-        models:observableValue('FreeHands models',[{provider:'freehand',id:'auto',name:'Auto',supportsVision:false}]),
+        id, agentHostCapabilities:{workspaceConversion:false},
+        getDescriptor:()=>({provider:id,displayName,description:'Freehand on Windows with ' + service}),
+        models:observableValue('FreeHands models',[{provider:id,id:'auto',name:'Auto',supportsVision:false}]),
         onDidChatProgress:signals.event, onDidMaterializeChat:unused.event, onDidChangeChatData:unused.event,
         onDidSpawnChat:unused.event, onDidDiscoverChats:unused.event,
         chats:{

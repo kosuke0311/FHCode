@@ -12,11 +12,13 @@ import uuid
 from pathlib import Path
 
 from freehand import control, session
+from freehand.runtime import auth
 
 
 class Chat:
     def __init__(self, output=None):
         self.controller = None
+        self.account = None
         self.output = output if output is not None else sys.stdout.buffer
         self.prompt_id = None
         self.output_lock = threading.Lock()
@@ -78,8 +80,16 @@ class Chat:
         if params.get("mcpServers") or params.get("additionalDirectories"):
             raise ValueError("This adapter supports one workspace folder and no client MCP servers.")
         cwd = cwd.resolve()
+        account = params.get("_meta", {}).get("fhcode/account", "copilot")
+        if account == "copilot":
+            overrides = {"provider": "copilot"}
+        elif account == "chatgpt":
+            overrides = {"provider": "openai-responses", "api_base": auth.RESOURCE, "auth": "chatgpt",
+                         "model": session.DEFAULT_MODEL}
+        else:
+            raise ValueError("Unknown FHCode account type.")
         if method == "session/new":
-            directory = session.create(cwd, interactive=True, overrides={"provider": "copilot"})
+            directory = session.create(cwd, interactive=True, overrides=overrides)
         else:
             sid = params["sessionId"]
             if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", sid):
@@ -88,8 +98,12 @@ class Chat:
             info = session.info(directory)
             if not info or Path(info["cwd"]).resolve() != cwd:
                 raise ValueError("Saved session does not belong to this workspace.")
-            if json.loads((directory / "config.json").read_text(encoding="utf-8"))["provider"] != "copilot":
+            config = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+            if config["provider"] != overrides["provider"]:
                 raise ValueError("Saved session uses another provider.")
+            if account == "chatgpt" and (config.get("auth") != "chatgpt" or config.get("api_base") != auth.RESOURCE):
+                raise ValueError("Saved session does not use the ChatGPT plan endpoint.")
+        self.account = account
         self.controller = control.Controller(directory, cwd)
         self.controller.listeners.append(self.event)
         # The local provider stores and replays its own visible transcript. Loading the
@@ -111,6 +125,8 @@ class Chat:
                 return
             if self.prompt_id is not None:
                 raise ValueError("A prompt is already running.")
+            if self.account == "chatgpt" and not auth.Store().has_login():
+                raise ValueError("Sign in with FHCode-ChatGPT.cmd, grant ChatGPT plan access, and resend your message.")
             parts = []
             for block in args["prompt"]:
                 if block["type"] == "text":
