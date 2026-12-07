@@ -4,11 +4,17 @@ $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 $build=Join-Path $root '.build'
 $runtime=Join-Path $root 'runtime'
-$profileDir=Join-Path $env:LOCALAPPDATA 'FSCode\UserData'
-$dist=Join-Path $build 'FsCode'
+$appData=Join-Path $env:LOCALAPPDATA 'FHCode'
+$legacyData=Join-Path $env:LOCALAPPDATA 'FSCode'
+# Stored chat working directories can contain absolute paths inside the old profile.
+if (!(Test-Path -LiteralPath $appData) -and (Test-Path -LiteralPath (Join-Path $legacyData 'UserData') -PathType Container)) {
+    $appData=$legacyData
+}
+$profileDir=Join-Path $appData 'UserData'
+$dist=Join-Path $build 'FHCode'
 $exe=Join-Path $dist 'VSCodium.exe'
 try {
-    if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { throw 'FSCode currently supports Windows x64.' }
+    if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { throw 'FHCode currently supports Windows x64.' }
     if ($Folder) { $Folder=(Resolve-Path -LiteralPath $Folder).Path; if (-not [IO.Directory]::Exists($Folder)){throw 'Choose an existing folder.'} }
     $runtimeAction=if ($Action -eq 'Prepare'){'Prepare'}else{'Login'}
     & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File (Join-Path $runtime 'Runtime.ps1') -Action $runtimeAction
@@ -41,8 +47,8 @@ try {
     if (-not (Test-Path -LiteralPath $settings)) {
         [IO.File]::WriteAllText($settings, '{"chat.agentHost.allowSignedOutWhenUsable":true}')
     }
-    $env:FSCODE_RUNTIME=$runtime
-    $arguments=@('--user-data-dir', $profileDir, '--extensions-dir', (Join-Path $env:LOCALAPPDATA 'FSCode\Extensions'), '--agents')
+    $env:FHCODE_RUNTIME=$runtime
+    $arguments=@('--user-data-dir', $profileDir, '--extensions-dir', (Join-Path $appData 'Extensions'), '--agents')
     if ($Folder){$arguments+=$Folder}
     & $exe @arguments
 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }

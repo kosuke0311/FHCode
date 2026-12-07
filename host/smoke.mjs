@@ -12,7 +12,7 @@ class Emitter {
     dispose = () => this.listeners.clear();
 }
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fscode-smoke-'));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'fhcode-smoke-'));
 const runtime = fileURLToPath(new URL('../runtime', import.meta.url));
 const options = { Emitter, observableValue: (_name, value) => value, profile, runtime };
 const provider = createFreehandProvider(options);
@@ -22,20 +22,20 @@ provider.onDidChatProgress(event => actions.push(event.action));
 const deadline = setTimeout(() => { console.error('Timed out waiting for FreeHands'); process.exit(1); }, 180000);
 try {
     await provider.chats.createChat(chat, {});
-    await provider.chats.sendMessage(chat, 'Reply with FSCODE_OK only. Do not use tools.', undefined, [], 'smoke');
+    await provider.chats.sendMessage(chat, 'Reply with FHCODE_OK only. Do not use tools.', undefined, [], 'smoke');
     const rendered = actions.map(action => action.part?.content ?? action.content ?? '').join('');
-    assert.match(rendered, /FSCODE_OK/);
+    assert.match(rendered, /FHCODE_OK/);
     assert.equal(actions.at(-1).type, 'chat/turnComplete');
     const reopened = createFreehandProvider(options);
     try {
         await reopened.materializeChat(chat);
         const turns = await reopened.chats.getMessages(chat);
         assert.equal(turns.length, 1);
-        assert.match(turns[0].responseParts.map(part => part.content).join(''), /FSCODE_OK/);
+        assert.match(turns[0].responseParts.map(part => part.content).join(''), /FHCODE_OK/);
     } finally {
         reopened.dispose();
     }
-    console.log('FreeHands replied with FSCODE_OK, completed the turn and restored its transcript.');
+    console.log('FreeHands replied with FHCODE_OK, completed the turn and restored its transcript.');
 } finally {
     clearTimeout(deadline);
     await provider.shutdown();
