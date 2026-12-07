@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
@@ -11,9 +10,10 @@ const originalHash='85ba8e9397c3dd3cece569daf2bacd5dcb5f3e3b066b25f02e975333bd2a
 const original=fs.readFileSync(target,'utf8');
 const before='I=p.sdkDownloadProgress,C=L.completions.triggerCharacters';
 const previous=before+',L.providerService.registerProvider(createFreehandProvider({Emitter:$,observableValue:so,profile:s.userDataPath,runtime:process.env.FHCODE_RUNTIME}))';
-const after=before+",['copilot','chatgpt'].forEach(account=>L.providerService.registerProvider(createFreehandProvider({Emitter:$,observableValue:so,profile:s.userDataPath,runtime:process.env.FHCODE_RUNTIME,account})))";
+const priorTwoProviders=before+",['copilot','chatgpt'].forEach(account=>L.providerService.registerProvider(createFreehandProvider({Emitter:$,observableValue:so,profile:s.userDataPath,runtime:process.env.FHCODE_RUNTIME,account})))";
+const after=priorTwoProviders.replace('FHCODE_RUNTIME,account}', 'FHCODE_RUNTIME,account,readOptions:chat=>({...L.stateManager.getSessionState(chat)?.config?.values,...L.stateManager.getChatConfig(chat)?.values})}');
 const header="import {createFreehandProvider} from './freehand.mjs';\n";
-const pristine=original.startsWith(header)?original.slice(header.length).replace(after,before).replace(previous,before):original;
+const pristine=original.startsWith(header)?original.slice(header.length).replace(after,before).replace(priorTwoProviders,before).replace(previous,before):original;
 if(crypto.createHash('sha256').update(pristine).digest('hex')!==originalHash || pristine.split(before).length!==2)
     throw Error('Unsupported local Agent Host. Expected VSCodium 1.143.17232 for Windows x64.');
 function writeAtomic(dest,data){
@@ -21,17 +21,27 @@ function writeAtomic(dest,data){
     const temp=dest+'.'+crypto.randomUUID()+'.tmp';
     fs.writeFileSync(temp,data);fs.renameSync(temp,dest);
 }
-for(const name of ['freehand.mjs','acp.mjs']) writeAtomic(path.join(path.dirname(target),name),fs.readFileSync(new URL(name,import.meta.url)));
+for(const name of ['freehand.mjs','acp.mjs','toolProgress.mjs']) writeAtomic(path.join(path.dirname(target),name),fs.readFileSync(new URL(name,import.meta.url)));
 writeAtomic(target,header+pristine.replace(before,()=>after));
+// Keep the original VSCodium executable for its CLI and use the same editor image for Explorer launches.
+const dist = path.dirname(path.dirname(app));
+const desktopExe = path.join(dist, 'FHCode.exe');
+if (!fs.existsSync(desktopExe)) {
+    const pending = desktopExe + '.tmp';
+    fs.copyFileSync(path.join(dist, 'VSCodium.exe'), pending);
+    fs.renameSync(pending, desktopExe);
+}
+writeAtomic(path.join(app, 'out', 'fhcode-main.mjs'), fs.readFileSync(new URL('./desktop.mjs', import.meta.url)));
+const manifestPath = path.join(app, 'package.json');
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+if (!['./out/main.js','./out/fhcode-main.mjs'].includes(manifest.main)) throw Error('Unsupported desktop entry point.');
+manifest.main = './out/fhcode-main.mjs';
+writeAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 const productPath=path.join(app,'product.json');
 const product=JSON.parse(fs.readFileSync(productPath,'utf8'));
 product.nameShort='FHCode';product.nameLong='FHCode';
-function existingUserFolder(current, previous) {
-    const home = os.homedir();
-    return !fs.existsSync(path.join(home, current)) && fs.existsSync(path.join(home, previous)) ? previous : current;
-}
-product.dataFolderName=existingUserFolder('.fhcode', '.fscode');
-product.sharedDataFolderName=existingUserFolder('.fhcode-shared', '.fscode-shared');
+product.dataFolderName='.fhcode';
+product.sharedDataFolderName='.fhcode-shared';
 delete product.updateUrl;
 const checksumKey='vs/platform/agentHost/node/agentHostMain';
 for(const ext of ['', '.js']) if(product.checksums?.[checksumKey+ext]) product.checksums[checksumKey+ext]=crypto.createHash('sha256').update(fs.readFileSync(target)).digest('base64').replace(/=+$/,'');

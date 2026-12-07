@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 
 from freehand import control, session
-from freehand.runtime import auth
+from freehand.runtime import auth, copilot
 
 
 class Chat:
@@ -88,6 +88,12 @@ class Chat:
                          "model": session.DEFAULT_MODEL}
         else:
             raise ValueError("Unknown FHCode account type.")
+        selected_model = params.get("_meta", {}).get("fhcode/model")
+        if selected_model is not None:
+            if not isinstance(selected_model, str) or not selected_model.strip():
+                raise ValueError("Invalid model ID.")
+            overrides["model"] = (session.DEFAULT_MODELS[overrides["provider"]]
+                                  if selected_model == "auto" else selected_model)
         if method == "session/new":
             directory = session.create(cwd, interactive=True, overrides=overrides)
         else:
@@ -103,6 +109,23 @@ class Chat:
                 raise ValueError("Saved session uses another provider.")
             if account == "chatgpt" and (config.get("auth") != "chatgpt" or config.get("api_base") != auth.RESOURCE):
                 raise ValueError("Saved session does not use the ChatGPT plan endpoint.")
+            if selected_model is not None and config.get("model") != overrides["model"]:
+                model = overrides["model"]
+                config.update(session.model_changes(config, model), model=model)
+                session._atomic_write_json(directory / "config.json", config)
+        options = params.get("_meta", {}).get("fhcode/options")
+        if options is not None:
+            effort = options.get("reasoning_effort")
+            progress = options.get("progress_updates")
+            compact = options.get("compaction_enabled")
+            if effort not in ("low", "medium", "high") or type(progress) is not bool or type(compact) is not bool:
+                raise ValueError("Invalid Freehand session options.")
+            config_path = directory / "config.json"
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            config.update(reasoning_effort=session.fit_effort(effort, session.model_efforts(config)),
+                          progress_updates=progress,
+                          compaction={**(config.get("compaction") or {}), "enabled": compact})
+            session._atomic_write_json(config_path, config)
         self.account = account
         self.controller = control.Controller(directory, cwd)
         self.controller.listeners.append(self.event)
@@ -115,6 +138,14 @@ class Chat:
         if method == "initialize":
             result = {"protocolVersion": 1, "agentInfo": {"name": "freehand", "title": "FreeHands", "version": "1"},
                       "agentCapabilities": {"loadSession": True}, "authMethods": []}
+        elif method == "fhcode/models":
+            if args["account"] == "copilot":
+                result = copilot.invoke("models")["models"]
+            elif args["account"] == "chatgpt":
+                store = auth.Store()
+                result = auth.list_models(store.access_token()) if store.has_login() else []
+            else:
+                raise ValueError("Unknown FHCode account type.")
         elif method in ("session/new", "session/load"):
             result = self.attach(method, args)
         elif method in ("session/prompt", "session/cancel"):

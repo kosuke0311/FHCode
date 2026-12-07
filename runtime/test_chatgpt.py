@@ -50,6 +50,54 @@ class SubscriptionRoutes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "another provider"):
             Chat().attach("session/load", {**self.params, "sessionId": sid})
 
+    def test_model_switch_is_local_to_the_chat_and_survives_reload(self):
+        for account, automatic in [("copilot", "auto"), ("chatgpt", session.DEFAULT_MODEL)]:
+            with self.subTest(account=account):
+                meta = {"fhcode/account": account, "fhcode/model": "model-a"}
+                params = {"cwd": str(self.project), "_meta": meta}
+                first = Chat()
+                params["sessionId"] = first.attach("session/new", params)["sessionId"]
+                self.assertEqual(first.controller.agent.cfg["model"], "model-a")
+                for choice, expected in [("model-b", "model-b"), ("auto", automatic)]:
+                    meta["fhcode/model"] = choice
+                    loaded = Chat()
+                    loaded.attach("session/load", params)
+                    self.assertEqual(loaded.controller.agent.cfg["model"], expected)
+
+    def test_model_catalog_uses_only_the_selected_subscription(self):
+        from freehand.runtime import copilot
+        rows = [{"slug": "model-a", "name": "Model A"}]
+        for account in ["copilot", "chatgpt"]:
+            with self.subTest(account=account), patch.object(copilot, "invoke", return_value={"models": rows}) as sdk, \
+                    patch.object(auth, "Store") as store, patch.object(auth, "list_models", return_value=rows) as listing:
+                output = io.BytesIO()
+                store.return_value.has_login.return_value = True
+                Chat(output).dispatch({"method": "fhcode/models", "id": 1, "params": {"account": account}})
+                self.assertEqual(json.loads(output.getvalue())["result"], rows)
+                self.assertEqual(sdk.called, account == "copilot")
+                self.assertEqual(listing.called, account == "chatgpt")
+
+    def test_agent_window_options_are_applied_on_each_turn(self):
+        settings = {"reasoning_effort":"low", "progress_updates": False, "compaction_enabled": True}
+        self.params["_meta"]["fhcode/options"] = settings
+        chat = Chat()
+        self.params["sessionId"] = chat.attach("session/new", self.params)["sessionId"]
+        self.assertEqual(chat.controller.agent.cfg["reasoning_effort"], "low")
+        self.assertFalse(chat.controller.agent.cfg["progress_updates"])
+        self.assertTrue(chat.controller.agent.cfg["compaction"]["enabled"])
+        settings.update(progress_updates=True, compaction_enabled=False)
+        loaded = Chat()
+        loaded.attach("session/load", self.params)
+        self.assertTrue(loaded.controller.agent.cfg["progress_updates"])
+        self.assertFalse(loaded.controller.agent.cfg["compaction"]["enabled"])
+
+    @unittest.skipUnless(os.name == "nt", "FHCode uses the Windows shell")
+    def test_runtime_can_execute_native_powershell(self):
+        from freehand import inputs
+        status, output = inputs.run_shell("Write-Output FHCODE_SHELL_OK", self.project)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.strip(), "FHCODE_SHELL_OK")
+
     def test_login_requires_plan_grant(self):
         with patch.object(auth, "login", return_value=({"plan_usage": False}, True)):
             with self.assertRaisesRegex(auth.AuthError, "not granted"):

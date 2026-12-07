@@ -108,6 +108,14 @@ try {
     $setupLock = [IO.File]::Open((Join-Path $runtime 'setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     try {
         Install-Runtime
+        & $python (Join-Path $root 'update_runtime.py')
+        Check-Exit 'Runtime update check'
+        $pointer=Join-Path $runtime 'active-runtime.txt'
+        if (Test-Path -LiteralPath $pointer) {
+            $slot=[IO.File]::ReadAllText($pointer).Trim()
+            if ($slot -notmatch '^versions/[0-9.]+-[0-9a-f]{32}$') {throw 'Invalid Freehand runtime selection.'}
+            $python=Join-Path $runtime "$slot/python.exe"
+        }
     } finally { $setupLock.Dispose() }
     if ($Action -eq 'Login' -and $Provider -eq 'ChatGPT') {
         & $python (Join-Path $root 'chatgpt_login.py')

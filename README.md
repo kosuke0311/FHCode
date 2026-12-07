@@ -23,17 +23,20 @@ Windows x64、インターネット接続、GitHub Copilot を利用できるア
 C:\github\fhcode\FHCode.cmd -Folder "C:\github\my-project"
 ```
 
+## エクスプローラーから EXE で起動する
+
+初回は上記の手順で利用するサービスにサインインします。準備だけを行う場合は `.\FHCode.cmd -Action Prepare` を実行します。セットアップ後は **`.build\FHCode\FHCode.exe`** をダブルクリックすると Agents ウィンドウが開きます。同じ実行ファイルを通常表示で開く **FHCode.lnk** がリポジトリ直下に作成されます。
+
+セットアップは Japanese Language Pack を FHCode 専用の拡張機能フォルダーにインストールし、既定の表示言語を日本語にします。翻訳が含まれていない項目は英語で表示されます。英語で起動する場合は `.\FHCode.cmd -Locale en` を使います。[言語パックの配布元](https://open-vsx.org/extension/MS-CEINTL/vscode-language-pack-ja)
+
 ## 設定と対応範囲
 
-- モデルは **Auto** です。現在のプロバイダーは個別のモデルを選択する UI を提供していません。
+- Agents ウィンドウのモデル欄で **Auto** または認証済みのサービスが返すモデルを選べます。選択はチャットごとに保存し、変更は次の送信から反映します。一覧が Auto のみの場合、利用可能なモデル ID が分かっていれば「Auto 時のモデル ID」で入力・選択できます。サービスの既定に戻すときは同じ欄で「サービスの既定」を選びます。
+- 開始したチャットの入力欄にある設定ボタンから、推論の強さ、進捗メッセージ、コンテキストの自動圧縮を変更できます。設定は次に送るメッセージから有効です。推論の強さはモデルが対応する段階に調整されます。
 - 作業対象はローカルフォルダー 1 つです。フォルダーを選ばずに開始すると、チャット専用の作業フォルダーを作ります。
 - Freehand は新しいセッションを作る際、そのフォルダーが **Freehand 側で信頼済み** かどうかを確認します。信頼済みならリポジトリのルートから作業フォルダーまでの `AGENTS.md` を読みます。各階層では `AGENTS.md` が優先され、なければ `CLAUDE.md` が対象になります。FHCode はフォルダーを自動で信頼済みに設定しません。
-- Freehand のツールは起動した Windows ユーザーの権限で動作します。Agents ウィンドウにはツールの実行状況と結果をテキストで表示します。個々のツールの承認ダイアログ、チャットの分岐、画像添付には未対応です。
+- Freehand のツールは起動した Windows ユーザーの権限で動作します。CLI コマンドと出力はチャット内のツール実行行に折りたたんで表示します。行を展開すると詳細を確認できます。個々のツールの承認ダイアログ、チャットの分岐、画像添付には未対応です。
 - エディター設定、ログ、表示用の会話履歴は `%LOCALAPPDATA%\FHCode\UserData`、拡張機能は `%LOCALAPPDATA%\FHCode\Extensions` に保存します。Freehand 自身の設定とセッションは `FREEHAND_HOME`、既定では `%USERPROFILE%\.freehand` を使います。
-
-### 旧版を使っていた場合
-
-旧版のユーザーデータがあり、FHCode のプロファイルがまだない場合は、引き続き `%LOCALAPPDATA%\FSCode` の設定・拡張機能・会話履歴を使います。以下の手順で設定やログを開くときも、その場合は旧フォルダーを参照してください。
 
 ## 個別に実行する
 
@@ -53,8 +56,12 @@ C:\github\fhcode\FHCode.cmd -Folder "C:\github\my-project"
 
 プロバイダーの起動状況は `%LOCALAPPDATA%\FHCode\UserData\logs` 配下の最新の `agenthost.log` で確認できます。正常時は `Registering agent provider: freehand` と `Registering agent provider: freehand-chatgpt` が記録されます。
 
+## 内蔵 Freehand の更新
+
+FHCode は起動時に 24 時間に一度、PyPI の `freehand-ai` 安定版を確認します。新しい版のホイールを SHA-256 で検証して別のフォルダーにインストールし、プロバイダー・モデル・設定の互換テストに合格した場合に切り替えます。通信失敗や非互換のときは直前の版を使用します。EXE からの起動ではバックグラウンドで確認するので、反映には全ウィンドウを閉じて FHCode を開き直してください。[公式パッケージ](https://pypi.org/project/freehand-ai/)
+
 ## 実装とバージョン
 
 起動スクリプトは VSCodium の Windows バイナリの SHA-256 を検証して展開し、組み込み Agent Host のエントリーポイントにローカルプロバイダーを登録します。プロバイダーは標準入出力で Freehand の Windows アダプターを起動します。エディター本体の再コンパイルは不要です。
 
-基盤は [VSCodium 1.143.17232](https://github.com/VSCodium/vscodium/releases/tag/1.143.17232)、Freehand は [Windows 対応版の固定リビジョン](https://github.com/forlayo/FreeHand/tree/662dccfb2f41dda283d1cc2bd788992698f23c9a) です。内部 API に依存するため、FHCode ではエディターの自動更新を無効にしています。ダウンロードしたエディターは `.build\FHCode`、ランタイムは `runtime\.runtime` に展開されます。
+基盤は [VSCodium 1.143.17232](https://github.com/VSCodium/vscodium/releases/tag/1.143.17232)、Freehand の初期インストールには [Windows 対応版の固定リビジョン](https://github.com/forlayo/FreeHand/tree/662dccfb2f41dda283d1cc2bd788992698f23c9a) を使います。内部 API に依存するため、FHCode ではエディターの自動更新を無効にしています。ダウンロードしたエディターは `.build\FHCode`、ランタイムは `runtime\.runtime` に展開されます。

@@ -1,13 +1,47 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { toolProgress } from './toolProgress.mjs';
 import { AcpClient } from './acp.mjs';
 
-export function createFreehandProvider({ Emitter, observableValue, profile, runtime, account = 'copilot' }) {
+export function createFreehandProvider({ Emitter, observableValue, profile, runtime, account = 'copilot', readOptions = () => ({}) }) {
     if (!['copilot', 'chatgpt'].includes(account)) throw Error('Unknown FreeHands account type.');
     const id = account === 'copilot' ? 'freehand' : 'freehand-chatgpt';
     const service = account === 'copilot' ? 'GitHub Copilot' : 'ChatGPT';
     const displayName = 'FreeHands (' + service + ')';
+    const pointer = path.join(runtime, '.runtime', 'active-runtime.txt');
+    const slot = fs.existsSync(pointer) ? fs.readFileSync(pointer, 'utf8').trim() : 'cpython';
+    if (slot !== 'cpython' && !/^versions\/\d+(?:\.\d+){1,3}-[0-9a-f]{32}$/.test(slot)) throw Error('Invalid Freehand runtime selection.');
+    const python = path.join(runtime, '.runtime', slot, 'python.exe');
+    const adapter = path.join(runtime, 'windows_acp.py');
+    const auto = {provider:id, id:'auto', name:'Auto', supportsVision:false};
+    const models = observableValue('FreeHands models', [auto]);
+    const catalog = new AcpClient(python, adapter, () => {});
+    catalog.request('fhcode/models', {account}).then(rows => {
+        const choices = new Map([['auto', auto]]);
+        for (const {slug, name} of rows) {
+            if (slug && !choices.has(slug)) choices.set(slug, {...auto, id:slug, name:name || slug});
+        }
+        models.set([...choices.values()], undefined);
+    }).catch(error => console.warn('FreeHands model list (' + account + '): ' + error.message))
+      .finally(() => catalog.close());
+    const validModelId = value => typeof value === 'string' && /^[\w][\w./:+-]{0,159}$/.test(value);
+    const properties = {
+        manual_model:{title:'Auto 時のモデル ID', type:'string', enumDynamic:true, default:'auto'},
+        reasoning_effort:{title:'推論の強さ', type:'string', enum:['low','medium','high'], default:'high'},
+        progress_updates:{title:'進捗メッセージ', type:'boolean', default:true},
+        compaction_enabled:{title:'コンテキストの自動圧縮', type:'boolean', default:false}
+    };
+    for (const property of Object.values(properties)) Object.assign(property, {sessionMutable:true, chatMutable:true});
+    function options(config = {}) {
+        const result = {};
+        for (const [key, property] of Object.entries(properties)) {
+            const value = config[key];
+            const valid = property.enumDynamic ? validModelId(value) : property.enum ? property.enum.includes(value) : typeof value === 'boolean';
+            result[key] = valid ? value : property.default;
+        }
+        return result;
+    }
     const signals = new Emitter();
     const unused = new Emitter();
     const active = new Map();
@@ -45,6 +79,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         const started = Date.now();
         const parts = [];
         const emit = action => signals.fire({kind:'action', resource:chat, action:{...action, turnId}});
+        const updateTool = toolProgress(parts, emit);
         let markdown;
         function update(u) {
             if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
@@ -58,23 +93,29 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
                 }
             } else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
                 markdown = undefined;
-                const text = u.title || u.content?.map(c=>c.content?.text).filter(Boolean).join('\n') || u.status;
-                const part = {kind:'markdown', id:randomUUID(), content:'\n\n' + (text ?? '').split('\n').map(s=>'    '+s).join('\n')+'\n\n'};
-                parts.push(part); emit({type:'chat/responsePart', part});
+                updateTool(u);
             }
         }
-        const acp = new AcpClient(path.join(runtime,'.runtime','cpython','python.exe'),path.join(runtime,'windows_acp.py'),update);
+        const acp = new AcpClient(python, adapter, update);
         const turn = {acp, cancelled:false, sid:undefined, disposed:false};
         active.set(chat.toString(), turn);
         let state = 'error';
         try {
             await acp.request('initialize',{protocolVersion:1,clientCapabilities:{}});
-            const sessionParams = {cwd, mcpServers:[], _meta:{'fhcode/account':account}};
+            const settings = options({...record.options, ...readOptions(chat.toString())});
+            record.options = settings;
+            const sessionParams = {cwd, mcpServers:[], _meta:{
+                'fhcode/account':account, 'fhcode/model':(!record.model || record.model === 'auto') ? settings.manual_model : record.model,
+                'fhcode/options':settings
+            }};
             if (record.sid) await acp.request('session/load',{...sessionParams, sessionId:record.sid});
             else {
                 record.sid = (await acp.request('session/new',sessionParams)).sessionId;
                 record.cwd = cwd;
-                if (!turn.disposed) save(chat,record);
+                if (!turn.disposed) {
+                    record.model = read(chat)?.model ?? record.model;
+                    save(chat,record);
+                }
             }
             turn.sid = record.sid;
             const result = turn.cancelled ? {stopReason:'cancelled'} : await acp.request('session/prompt',{sessionId:turn.sid,prompt:blocks});
@@ -83,7 +124,10 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
             acp.close(); active.delete(chat.toString());
             const duration = Date.now()-started;
             record.turns.push({id:turnId,startedAt:new Date(started).toISOString(),duration,message:{text:prompt,origin:{kind:'user'}},responseParts:parts,state});
-            if (!turn.disposed) save(chat,record);
+            if (!turn.disposed) {
+                record.model = read(chat)?.model ?? record.model;
+                save(chat,record);
+            }
             if (!turn.disposed && state !== 'error') emit({type:state === 'cancelled'?'chat/turnCancelled':'chat/turnComplete',duration});
         }
     }
@@ -94,7 +138,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
     return {
         id, agentHostCapabilities:{workspaceConversion:false},
         getDescriptor:()=>({provider:id,displayName,description:'Freehand on Windows with ' + service}),
-        models:observableValue('FreeHands models',[{provider:id,id:'auto',name:'Auto',supportsVision:false}]),
+        models,
         onDidChatProgress:signals.event, onDidMaterializeChat:unused.event, onDidChangeChatData:unused.event,
         onDidSpawnChat:unused.event, onDidDiscoverChats:unused.event,
         chats:{
@@ -103,7 +147,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
                 if (!read(chat)) {
                     let cwd=folder(opts?.workingDirectories ?? ctx.launchWorkingDirectories);
                     if (!cwd) { cwd=file(chat)+'.workspace'; fs.mkdirSync(cwd,{recursive:true}); }
-                    save(chat,{cwd,created:Date.now(),turns:[]});
+                    save(chat,{cwd,created:Date.now(),model:opts?.model?.id ?? 'auto',options:options(opts?.config),turns:[]});
                 }
                 return {providerData:chat.toString()};
             },
@@ -115,7 +159,13 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
             },
             async canReleaseChat(chat) { return !active.has(chat.toString()); },
             async releaseChat(chat){abort(chat);},
-            async changeModel(_chat,m){if(m.id!=='auto')throw Error('Select Auto.');},
+            getModel(chat){return {id:read(chat)?.model ?? 'auto'};},
+            async changeModel(chat, selection) {
+                const record = read(chat);
+                if (!record || !selection?.id) throw Error('Cannot change the model for this chat.');
+                record.model = selection.id;
+                save(chat,record);
+            },
             async changeAgent(_chat,a){if(a)throw Error('Unsupported agent selection.');},
             async getMessages(chat){return read(chat)?.turns ?? [];}
         },
@@ -125,11 +175,16 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         getOrCreateActiveClient(chat,_ctx,c){const k=JSON.stringify([chat.toString(),c.clientId]);if(!clients.has(k))clients.set(k,{...c,tools:[],customizations:[]});return clients.get(k);},
         removeActiveClient(chat,_ctx,id){clients.delete(JSON.stringify([chat.toString(),id]));},
         onClientToolCallComplete(){},respondToPermissionRequest(){},respondToUserInputRequest(){},
-        async resolveChatConfig(){return {schema:{type:'object',properties:{}},values:{}};},
-        getInheritedChatConfig(){},async chatConfigCompletions(){return {items:[]};},
+        async resolveChatConfig(params){return {schema:{type:'object',properties},values:options(params?.config)};},
+        getInheritedChatConfig(config){return options(config);},
+        async chatConfigCompletions({property, query, config}) {
+            if (property !== 'manual_model') return {items:[]};
+            const values = new Set(['auto', config?.manual_model, query?.trim()]);
+            return {items:[...values].filter(validModelId).map(value=>({value,label:value === 'auto' ? 'サービスの既定' : value}))};
+        },
         async getChatCustomizations(){return [];},async listChatsToMigrate(){return [];},
         getProtectedResources(){return [];},async authenticate(){return false;},
         async shutdown(){for(const [key,t] of active){abort(key);t.acp.close();}},
-        dispose(){for(const t of active.values())t.acp.close();signals.dispose();unused.dispose();clients.clear();}
+        dispose(){catalog.close();for(const t of active.values())t.acp.close();signals.dispose();unused.dispose();clients.clear();}
     };
 }
