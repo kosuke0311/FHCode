@@ -10,7 +10,7 @@
 
 ## 検証環境
 
-リポジトリ直下で `.\FHCode.cmd -Action Prepare` を実行して、エディターと専用ランタイムを準備する。Python の回帰テストは `.\runtime\.runtime\cpython\python.exe -m unittest discover -s runtime -p 'test*.py'`、ホスト側は `.\runtime\.runtime\node-v24.23.0-win-x64\node.exe host/test-model.mjs` と同じ Node で `--test host/test-pickers.mjs host/test-composer.mjs` を実行する。入力欄のブラウザーテストは Windows 版 Edge を使用する。別の Chromium 実行ファイルを使う場合は、そのパスを `FHCODE_TEST_BROWSER` に指定する。
+回帰テスト用の専用ランタイムはリポジトリ直下で `.\runtime\Runtime.ps1 -Action Prepare` を実行して準備する。Python の回帰テストは `.\runtime\.runtime\cpython\python.exe -m unittest discover -s runtime -p 'test*.py'`、ホスト側は `.\runtime\.runtime\node-v24.23.0-win-x64\node.exe host/test-model.mjs` と同じ Node で `--test host/test-pickers.mjs host/test-composer.mjs` を実行する。入力欄のブラウザーテストは Windows 版 Edge を使用する。別の Chromium 実行ファイルを使う場合は、そのパスを `FHCODE_TEST_BROWSER` に指定する。
 
 配布を変更したら `.\release\Build.ps1` で ZIP を作り、空のフォルダーへ展開する。専用の検証用プロファイルで配布版の `FHCode.exe` を起動し、初回設定、通常起動、Agent Host の登録を確認する。公開前に README のダウンロード先、実際のアセット名、SHA-256 を照合する。
 

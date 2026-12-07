@@ -46,8 +46,6 @@ Windows x64 上で、このリポジトリのルートから実行します。
 
 | コマンド | 用途 |
 | --- | --- |
-| `.\FHCode.cmd -Action Prepare` | 開発版エディターと専用ランタイムを準備 |
-| `.\FHCode.cmd` / `.\FHCode-ChatGPT.cmd` | ソースから各サービスで動作確認 |
 | `.\release\Build.ps1` | 固定版エディターの SHA-256 と初回アカウント画面の起動を検証し、Windows 配布 ZIP と SHA-256 照合用ファイルを生成 |
 | `.\release\Test-Release.ps1` | 配布 ZIP の EXE、初回設定、言語パック、プロバイダーの同梱を検証 |
 
