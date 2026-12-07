@@ -73,9 +73,25 @@ class SubscriptionRoutes(unittest.TestCase):
                 output = io.BytesIO()
                 store.return_value.has_login.return_value = True
                 Chat(output).dispatch({"method": "fhcode/models", "id": 1, "params": {"account": account}})
-                self.assertEqual(json.loads(output.getvalue())["result"], rows)
+                named = [row for row in json.loads(output.getvalue())["result"] if row["slug"] != "auto"]
+                self.assertEqual([(row["slug"], row["name"]) for row in named], [("model-a", "Model A")])
                 self.assertEqual(sdk.called, account == "copilot")
                 self.assertEqual(listing.called, account == "chatgpt")
+
+    def test_chatgpt_catalog_exposes_freehand_efforts_for_each_model(self):
+        with patch.object(auth, "Store"), patch.object(auth, "list_models", return_value=[{"slug":"model-a", "name":"A"}]), \
+                patch.object(session, "model_efforts", return_value=["low", "xhigh"]):
+            output = io.BytesIO()
+            Chat(output).dispatch({"method":"fhcode/models", "id":1, "params":{"account":"chatgpt"}})
+            rows = json.loads(output.getvalue())["result"]
+            self.assertEqual(next(row for row in rows if row["slug"] == "model-a").get("efforts"), ["low","xhigh"])
+
+    def test_picker_can_apply_xhigh_when_freehand_supports_it(self):
+        self.params["_meta"]["fhcode/options"] = {"reasoning_effort":"xhigh","progress_updates":True,"compaction_enabled":False}
+        with patch.object(session, "model_efforts", return_value=["high","xhigh"]):
+            chat = Chat()
+            chat.attach("session/new", self.params)
+            self.assertEqual(chat.controller.agent.cfg["reasoning_effort"], "xhigh")
 
     def test_agent_window_options_are_applied_on_each_turn(self):
         settings = {"reasoning_effort":"low", "progress_updates": False, "compaction_enabled": True}

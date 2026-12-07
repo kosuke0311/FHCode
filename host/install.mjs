@@ -37,12 +37,27 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 if (!['./out/main.js','./out/fhcode-main.mjs'].includes(manifest.main)) throw Error('Unsupported desktop entry point.');
 manifest.main = './out/fhcode-main.mjs';
 writeAtomic(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+const renderer = path.join(app,'out','vs','sessions','electron-browser');
+for (const name of ['composer.js','composer.css']) {
+    writeAtomic(path.join(renderer,name),fs.readFileSync(new URL(name,import.meta.url)));
+}
+const htmlPath = path.join(renderer,'sessions.html');
+const markup = fs.readFileSync(htmlPath,'utf8');
+const nativeScript = '<script src="./sessions.js" type="module"></script>';
+const enhanced = nativeScript + '\n\t<link rel="stylesheet" href="./composer.css">\n\t<script src="./composer.js" defer></script>';
+const pristineHtml = markup.replace(enhanced, nativeScript);
+if (crypto.createHash('sha256').update(pristineHtml).digest('hex') !== '131d91be657cbc6d624e7e5d8e8e02071a7a079bafaea0de8b8f30bf1070509e') {
+    throw Error('Unsupported Agents window entry point.');
+}
+writeAtomic(htmlPath,pristineHtml.replace(nativeScript,enhanced));
 const productPath=path.join(app,'product.json');
 const product=JSON.parse(fs.readFileSync(productPath,'utf8'));
 product.nameShort='FHCode';product.nameLong='FHCode';
 product.dataFolderName='.fhcode';
 product.sharedDataFolderName='.fhcode-shared';
 delete product.updateUrl;
+const htmlKey = 'vs/sessions/electron-browser/sessions.html';
+product.checksums[htmlKey] = crypto.createHash('sha256').update(fs.readFileSync(htmlPath)).digest('base64').replace(/=+$/, '');
 const checksumKey='vs/platform/agentHost/node/agentHostMain';
 for(const ext of ['', '.js']) if(product.checksums?.[checksumKey+ext]) product.checksums[checksumKey+ext]=crypto.createHash('sha256').update(fs.readFileSync(target)).digest('base64').replace(/=+$/,'');
 writeAtomic(productPath,JSON.stringify(product,null,2)+'\n');

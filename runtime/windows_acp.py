@@ -11,7 +11,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from freehand import control, session
+from freehand import control, modelmetadata, session
 from freehand.runtime import auth, copilot
 
 
@@ -118,7 +118,7 @@ class Chat:
             effort = options.get("reasoning_effort")
             progress = options.get("progress_updates")
             compact = options.get("compaction_enabled")
-            if effort not in ("low", "medium", "high") or type(progress) is not bool or type(compact) is not bool:
+            if effort not in modelmetadata.LEVELS or type(progress) is not bool or type(compact) is not bool:
                 raise ValueError("Invalid Freehand session options.")
             config_path = directory / "config.json"
             config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -143,7 +143,11 @@ class Chat:
                 result = copilot.invoke("models")["models"]
             elif args["account"] == "chatgpt":
                 store = auth.Store()
-                result = auth.list_models(store.access_token()) if store.has_login() else []
+                rows = auth.list_models(store.access_token()) if store.has_login() else []
+                config = {"provider": "openai-responses", "api_base": auth.RESOURCE}
+                result = [{"slug": "auto", "name": "Auto", "efforts": session.model_efforts(config, session.DEFAULT_MODEL)}]
+                result.extend({**row, "efforts": session.model_efforts(config, row["slug"])}
+                              for row in rows if row["slug"] != "auto")
             else:
                 raise ValueError("Unknown FHCode account type.")
         elif method in ("session/new", "session/load"):

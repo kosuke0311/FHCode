@@ -4,6 +4,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { toolProgress } from './toolProgress.mjs';
 import { AcpClient } from './acp.mjs';
 
+const usualEfforts = ['low', 'medium', 'high'];
+
+function thinkingSchema(efforts) {
+    if (!efforts.length) return undefined;
+    return {type:'object', properties:{thinkingLevel:{
+        type:'string', title:'推論レベル', description:'モデルが応答を生成する際の推論の強さ',
+        enum:efforts, default:efforts.includes('high') ? 'high' : efforts[0]
+    }}};
+}
+
 export function createFreehandProvider({ Emitter, observableValue, profile, runtime, account = 'copilot', readOptions = () => ({}) }) {
     if (!['copilot', 'chatgpt'].includes(account)) throw Error('Unknown FreeHands account type.');
     const id = account === 'copilot' ? 'freehand' : 'freehand-chatgpt';
@@ -14,17 +24,29 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
     if (slot !== 'cpython' && !/^versions\/\d+(?:\.\d+){1,3}-[0-9a-f]{32}$/.test(slot)) throw Error('Invalid Freehand runtime selection.');
     const python = path.join(runtime, '.runtime', slot, 'python.exe');
     const adapter = path.join(runtime, 'windows_acp.py');
-    const auto = {provider:id, id:'auto', name:'Auto', supportsVision:false};
-    const models = observableValue('FreeHands models', [auto]);
-    const catalog = new AcpClient(python, adapter, () => {});
-    catalog.request('fhcode/models', {account}).then(rows => {
-        const choices = new Map([['auto', auto]]);
-        for (const {slug, name} of rows) {
-            if (slug && !choices.has(slug)) choices.set(slug, {...auto, id:slug, name:name || slug});
-        }
-        models.set([...choices.values()], undefined);
-    }).catch(error => console.warn('FreeHands model list (' + account + '): ' + error.message))
-      .finally(() => catalog.close());
+    function pickerModels(rows) {
+        const choices = new Map([['auto', {slug:'auto',name:'Auto'}]]);
+        for (const row of rows) if (row.slug) choices.set(row.slug, row);
+        return [...choices.values()].map(row => ({
+            provider:id, id:row.slug, name:row.name || row.slug, supportsVision:false,
+            configSchema:account === 'chatgpt' ? thinkingSchema(row.efforts ?? usualEfforts) : undefined
+        }));
+    }
+    const models = observableValue('FreeHands models', pickerModels([]));
+    let catalog;
+    let lastCatalogRead = -Infinity;
+    let disposed = false;
+    function refreshModels() {
+        if (disposed || catalog || Date.now() - lastCatalogRead < 60_000) return;
+        lastCatalogRead = Date.now();
+        const client = new AcpClient(python, adapter, () => {});
+        catalog = client;
+        client.request('fhcode/models', {account}).then(rows => {
+            if (!disposed) models.set(pickerModels(rows), undefined);
+        }).catch(error => console.warn('FreeHands model list (' + account + '): ' + error.message))
+          .finally(() => { client.close(); catalog = undefined; });
+    }
+    refreshModels();
     const validModelId = value => typeof value === 'string' && /^[\w][\w./:+-]{0,159}$/.test(value);
     const properties = {
         manual_model:{title:'Auto 時のモデル ID', type:'string', enumDynamic:true, default:'auto'},
@@ -32,6 +54,8 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         progress_updates:{title:'進捗メッセージ', type:'boolean', default:true},
         compaction_enabled:{title:'コンテキストの自動圧縮', type:'boolean', default:false}
     };
+    // ChatGPT uses the workbench's native model-effort selector in both draft and existing chats.
+    if (account === 'chatgpt') delete properties.reasoning_effort;
     for (const property of Object.values(properties)) Object.assign(property, {sessionMutable:true, chatMutable:true});
     function options(config = {}) {
         const result = {};
@@ -50,7 +74,13 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
     fs.mkdirSync(store, { recursive: true });
     const file = chat => path.join(store, createHash('sha256').update(chat.toString()).digest('hex') + '.json');
     function read(chat) {
-        try { return JSON.parse(fs.readFileSync(file(chat), 'utf8')); }
+        try {
+            const record = JSON.parse(fs.readFileSync(file(chat), 'utf8'));
+            if (account === 'chatgpt' && !record.modelConfig && record.options?.reasoning_effort) {
+                record.modelConfig = {thinkingLevel:record.options.reasoning_effort};
+            }
+            return record;
+        }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     function save(chat, record) {
@@ -69,6 +99,13 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         if (!turnId || active.has(chat.toString())) throw Error('FreeHands requires one active turn per chat.');
         const record = read(chat);
         if (!record) throw Error('FreeHands chat metadata is missing.');
+        function saveTurn() {
+            const latest = read(chat);
+            if (turn.disposed || !latest) return;
+            record.model = latest.model;
+            record.modelConfig = latest.modelConfig;
+            save(chat,record);
+        }
         const cwd = folder(dirs) ?? record.cwd;
         if (record.sid && cwd !== record.cwd) throw Error('Start a new chat to change folders.');
         const blocks = [{type:'text', text:prompt}];
@@ -103,7 +140,10 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         try {
             await acp.request('initialize',{protocolVersion:1,clientCapabilities:{}});
             const settings = options({...record.options, ...readOptions(chat.toString())});
-            record.options = settings;
+            if (account === 'chatgpt') {
+                settings.reasoning_effort = record.modelConfig?.thinkingLevel ?? 'high';
+            }
+            record.options = options(settings);
             const sessionParams = {cwd, mcpServers:[], _meta:{
                 'fhcode/account':account, 'fhcode/model':(!record.model || record.model === 'auto') ? settings.manual_model : record.model,
                 'fhcode/options':settings
@@ -112,10 +152,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
             else {
                 record.sid = (await acp.request('session/new',sessionParams)).sessionId;
                 record.cwd = cwd;
-                if (!turn.disposed) {
-                    record.model = read(chat)?.model ?? record.model;
-                    save(chat,record);
-                }
+                saveTurn();
             }
             turn.sid = record.sid;
             const result = turn.cancelled ? {stopReason:'cancelled'} : await acp.request('session/prompt',{sessionId:turn.sid,prompt:blocks});
@@ -124,10 +161,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
             acp.close(); active.delete(chat.toString());
             const duration = Date.now()-started;
             record.turns.push({id:turnId,startedAt:new Date(started).toISOString(),duration,message:{text:prompt,origin:{kind:'user'}},responseParts:parts,state});
-            if (!turn.disposed) {
-                record.model = read(chat)?.model ?? record.model;
-                save(chat,record);
-            }
+            saveTurn();
             if (!turn.disposed && state !== 'error') emit({type:state === 'cancelled'?'chat/turnCancelled':'chat/turnComplete',duration});
         }
     }
@@ -147,7 +181,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
                 if (!read(chat)) {
                     let cwd=folder(opts?.workingDirectories ?? ctx.launchWorkingDirectories);
                     if (!cwd) { cwd=file(chat)+'.workspace'; fs.mkdirSync(cwd,{recursive:true}); }
-                    save(chat,{cwd,created:Date.now(),model:opts?.model?.id ?? 'auto',options:options(opts?.config),turns:[]});
+                    save(chat,{cwd,created:Date.now(),model:opts?.model?.id ?? 'auto',modelConfig:opts?.model?.config,options:options(opts?.config),turns:[]});
                 }
                 return {providerData:chat.toString()};
             },
@@ -159,11 +193,17 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
             },
             async canReleaseChat(chat) { return !active.has(chat.toString()); },
             async releaseChat(chat){abort(chat);},
-            getModel(chat){return {id:read(chat)?.model ?? 'auto'};},
+            getModel(chat){
+                const record = read(chat);
+                if (!record) return undefined;
+                return record.modelConfig ? {id:record.model,config:record.modelConfig} : {id:record.model ?? 'auto'};
+            },
             async changeModel(chat, selection) {
                 const record = read(chat);
                 if (!record || !selection?.id) throw Error('Cannot change the model for this chat.');
                 record.model = selection.id;
+                record.modelConfig = selection.config;
+                if (account === 'chatgpt' && record.options) delete record.options.reasoning_effort;
                 save(chat,record);
             },
             async changeAgent(_chat,a){if(a)throw Error('Unsupported agent selection.');},
@@ -175,7 +215,7 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         getOrCreateActiveClient(chat,_ctx,c){const k=JSON.stringify([chat.toString(),c.clientId]);if(!clients.has(k))clients.set(k,{...c,tools:[],customizations:[]});return clients.get(k);},
         removeActiveClient(chat,_ctx,id){clients.delete(JSON.stringify([chat.toString(),id]));},
         onClientToolCallComplete(){},respondToPermissionRequest(){},respondToUserInputRequest(){},
-        async resolveChatConfig(params){return {schema:{type:'object',properties},values:options(params?.config)};},
+        async resolveChatConfig(params){refreshModels();return {schema:{type:'object',properties},values:options(params?.config)};},
         getInheritedChatConfig(config){return options(config);},
         async chatConfigCompletions({property, query, config}) {
             if (property !== 'manual_model') return {items:[]};
@@ -185,6 +225,6 @@ export function createFreehandProvider({ Emitter, observableValue, profile, runt
         async getChatCustomizations(){return [];},async listChatsToMigrate(){return [];},
         getProtectedResources(){return [];},async authenticate(){return false;},
         async shutdown(){for(const [key,t] of active){abort(key);t.acp.close();}},
-        dispose(){catalog.close();for(const t of active.values())t.acp.close();signals.dispose();unused.dispose();clients.clear();}
+        dispose(){disposed = true;catalog?.close();for(const t of active.values())t.acp.close();signals.dispose();unused.dispose();clients.clear();}
     };
 }

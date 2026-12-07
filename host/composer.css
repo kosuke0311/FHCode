@@ -1,0 +1,91 @@
+.interactive-input-part.fhcode-composer .chat-input-container {
+    border-radius: 14px;
+    border: 1px solid var(--vscode-chat-requestBorder, var(--vscode-input-border, #6666));
+    background: var(--vscode-input-background);
+}
+.interactive-input-part.fhcode-composer .chat-input-container:focus-within {
+    border-color: var(--vscode-focusBorder);
+}
+.fhcode-composer .fhcode-settings {
+    flex: 0 0 auto;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 3px 8px;
+    margin: 0 5px 0 auto;
+    color: var(--vscode-descriptionForeground);
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    cursor: pointer;
+}
+.fhcode-settings:hover, .fhcode-settings[aria-expanded=true] {
+    color: var(--vscode-foreground);
+    background: var(--vscode-toolbar-hoverBackground);
+}
+.fhcode-settings:focus-visible, .fhcode-options [role=button]:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+.fhcode-composer .chat-secondary-generic-chips.fhcode-options {
+    display: none !important;
+}
+.fhcode-composer .chat-secondary-generic-chips.fhcode-options[data-open] {
+    position: fixed;
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    box-sizing: border-box;
+    height: auto;
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 6px;
+    z-index: 2500;
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, #7776));
+    border-radius: 10px;
+    background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+    color: var(--vscode-menu-foreground, var(--vscode-foreground));
+    box-shadow: 0 4px 18px var(--vscode-widget-shadow);
+}
+.fhcode-composer .fhcode-options > *,
+.fhcode-composer .fhcode-options > * > div {
+    width: 100%;
+    max-width: none;
+}
+.fhcode-composer .fhcode-options a[data-fhcode-label] {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    min-height: 32px;
+    gap: 8px;
+    padding: 0 10px;
+    border-radius: 5px;
+    cursor: pointer;
+    color: var(--vscode-descriptionForeground);
+}
+.fhcode-options a[data-fhcode-label]::before {
+    content: attr(data-fhcode-label);
+    margin-right: auto;
+    color: var(--vscode-menu-foreground, var(--vscode-foreground));
+    font: inherit;
+}
+.fhcode-options a[data-fhcode-label]::after {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border: solid currentColor;
+    border-width: 0 1px 1px 0;
+    transform: translateY(-1px) rotate(45deg);
+}
+.fhcode-composer .fhcode-options a[data-fhcode-label]:is(:focus-visible, :hover) {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+@media (max-width: 560px) {
+    .fhcode-settings span:last-child { display:none; }
+}
