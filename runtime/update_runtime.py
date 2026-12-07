@@ -18,6 +18,22 @@ ROOT = Path(__file__).resolve().parent
 CHECK_INTERVAL = 24 * 60 * 60
 
 
+def preserve_usage_events(bridge):
+    """Keep the SDK usage payload alongside Freehand's normalized token counts."""
+    source = bridge.read_text(encoding="utf-8")
+    code = '            self.usage["copilot_usage_events"] = self._fhcode_usage_events'
+    start = '        elif kind == "assistant.usage":\n'
+    finish = '            self.finish = data.get("finishReason") or ""'
+    if code in source or source.count(start) != 1 or source.count(finish) != 1:
+        return
+    source = source.replace(start, start + '            if not hasattr(self, "_fhcode_usage_events"):\n'
+                            '                self._fhcode_usage_events = []\n'
+                            '            self._fhcode_usage_events.append(data)\n')
+    pending = bridge.with_suffix(".fhcode-tmp")
+    pending.write_text(source.replace(finish, code + "\n" + finish), encoding="utf-8")
+    os.replace(pending, bridge)
+
+
 def latest_release():
     with urlopen("https://pypi.org/pypi/freehand-ai/json", timeout=8) as response:
         metadata = json.load(response)
@@ -54,6 +70,7 @@ def stage(runtime, candidate, wheel):
         bridge.write_text(source.replace(old, new), encoding="utf-8")
     elif new not in source:
         raise ValueError("Unrecognized Copilot authentication bridge")
+    preserve_usage_events(bridge)
     with tempfile.TemporaryDirectory() as temp:
         env = {**os.environ, "FREEHAND_HOME": temp}
         subprocess.run([python, "-c", "import copilot; from freehand import control,session"], env=env, check=True)
@@ -93,6 +110,12 @@ def check(runtime, installed, force=False):
 
 
 if __name__ == "__main__":
+    if "--preserve-copilot-usage" in sys.argv:
+        from importlib.util import find_spec
+        bridge = find_spec("freehand.copilot_bridge")
+        if bridge and bridge.origin:
+            preserve_usage_events(Path(bridge.origin))
+        sys.exit(0)
     try:
         check(Path(os.environ.get("FHCODE_RUNTIME_DATA", ROOT / ".runtime")), importlib.metadata.version("freehand-ai"), "--force" in sys.argv)
     except Exception as error:

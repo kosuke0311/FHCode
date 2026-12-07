@@ -24,6 +24,7 @@ class Chat:
         self.output_lock = threading.Lock()
         self.tool_id = None
         self.outcome = None
+        self.result_sources = {}
 
     def write(self, **fields):
         data = json.dumps({"jsonrpc": "2.0", **fields}, ensure_ascii=False)
@@ -35,6 +36,25 @@ class Chat:
         self.write(method="session/update", params={
             "sessionId": self.controller.dir.name, "update": {"sessionUpdate": update_type, **fields}
         })
+
+    def completed_result(self, idle):
+        # Freehand's state is cumulative. The trace slice contains only this prompt's model responses.
+        result = {"session": str(self.controller.dir), "turnEnd": self.outcome, "idle": idle,
+                  "sessionTotals": dict(self.controller.agent.meta), "modelResponses": []}
+        result["modelCalls"] = []
+        for key, (path, offset, kind) in self.result_sources.items():
+            try:
+                with path.open("rb") as stream:
+                    stream.seek(offset)
+                    for line in stream:
+                        row = json.loads(line)
+                        if row.get("kind") == kind:
+                            result[key].append(row)
+            except FileNotFoundError:
+                pass
+            except (ValueError, OSError) as exc:
+                result.setdefault("readErrors", {})[key] = str(exc)
+        return result
 
     def event(self, event):
         kind = event["type"]
@@ -65,10 +85,11 @@ class Chat:
             reasons = {"replied": "end_turn", "done": "end_turn", "interrupted": "cancelled",
                        "stopped_refusal": "refusal", "stopped_max_turns": "max_turn_requests",
                        "context_full": "max_tokens"}
+            metadata = {"fhcode/result": self.completed_result(event)}
             if status in reasons:
-                self.write(id=request_id, result={"stopReason": reasons[status]})
+                self.write(id=request_id, result={"stopReason": reasons[status], "_meta": metadata})
             else:
-                self.write(id=request_id, error={"code": -32603, "message":
+                self.write(id=request_id, error={"code": -32603, "data": metadata, "message":
                            outcome.get("summary") or event.get("problem") or f"Freehand stopped ({status})."})
 
     def attach(self, method, params):
@@ -140,7 +161,9 @@ class Chat:
                       "agentCapabilities": {"loadSession": True}, "authMethods": []}
         elif method == "fhcode/models":
             if args["account"] == "copilot":
-                result = copilot.invoke("models")["models"]
+                rows = copilot.invoke("models")["models"]
+                result = [{**row, "efforts": session.model_efforts({"provider": "copilot"}, row["slug"])}
+                          for row in rows]
             elif args["account"] == "chatgpt":
                 store = auth.Store()
                 rows = auth.list_models(store.access_token()) if store.has_login() else []
@@ -170,6 +193,17 @@ class Chat:
                     parts.append(block["uri"])
                 else:
                     raise ValueError("This Windows adapter accepts text and file references.")
+            agent = self.controller.agent
+            self.result_sources.clear()
+            for key, path, kind in [("modelResponses", agent.trace.requests, "response"),
+                                    ("modelCalls", agent.log_dir / "journal.jsonl", "model_call")]:
+                try:
+                    offset = path.stat().st_size
+                except FileNotFoundError:
+                    offset = 0
+                except OSError:
+                    continue
+                self.result_sources[key] = (path, offset, kind)
             self.prompt_id, self.outcome = rid, None
             try:
                 self.controller.send("\n".join(parts))

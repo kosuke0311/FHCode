@@ -22,7 +22,7 @@ export class AcpClient {
                 const job = this.pending.get(msg.id);
                 if (!job) return;
                 this.pending.delete(msg.id);
-                if (msg.error) job.reject(new Error(msg.error.message));
+                if (msg.error) job.reject(Object.assign(new Error(msg.error.message), {data:msg.error.data}));
                 else job.resolve(msg.result);
             } catch (error) { fail(error); this.close(); }
         });

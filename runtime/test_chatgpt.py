@@ -28,6 +28,34 @@ class SubscriptionRoutes(unittest.TestCase):
         }))
         self.params = {"cwd": str(self.project), "_meta": {"fhcode/account": "chatgpt"}}
 
+    def test_result_preserves_complete_events_raw_usage_and_totals(self):
+        for account, status in [("copilot", "replied"), ("chatgpt", "error"), ("copilot", "interrupted")]:
+            with self.subTest(account=account, status=status):
+                output = io.BytesIO()
+                chat = Chat(output)
+                sid = chat.attach("session/new", {"cwd": str(self.project), "_meta": {"fhcode/account": account}})["sessionId"]
+                trace = chat.controller.agent.trace.requests
+                trace.parent.mkdir(parents=True, exist_ok=True)
+                trace.write_text('{"kind":"response","usage":{"old":true}}\n', encoding="utf-8")
+                with patch.object(chat.controller, "send"), patch.object(auth.Store, "has_login", return_value=True):
+                    chat.dispatch({"id": 9, "method": "session/prompt", "params": {"sessionId": sid, "prompt": []}})
+                usage = {"input_tokens": 0, "output_tokens": 4, "extra": {"new": None}}
+                with trace.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps({"n": 2, "kind": "response", "ok": True, "usage": usage}) + "\n")
+                call = {"kind":"model_call","request":2,"model":"actual-model","cost_usd":None}
+                with (chat.controller.agent.log_dir / "journal.jsonl").open("a", encoding="utf-8") as journal:
+                    journal.write(json.dumps(call) + "\n")
+                end = {"type":"turn_end","status":status,"summary":"finish","new_field":False}
+                idle = {"type":"idle","state":{"model":"m","more":[0, None]},"seq":11}
+                chat.event(end)
+                chat.event(idle)
+                frame = json.loads(output.getvalue().splitlines()[-1])
+                payload = (frame["error"]["data"] if status == "error" else frame["result"]["_meta"])["fhcode/result"]
+                self.assertEqual((payload["turnEnd"], payload["idle"]), (end, idle))
+                self.assertIn(call, payload["modelCalls"])
+                self.assertEqual([r["usage"] for r in payload["modelResponses"]], [usage])
+                self.assertEqual(payload["sessionTotals"]["input_tokens"], chat.controller.agent.meta["input_tokens"])
+
     def test_chatgpt_is_plan_only_on_create_and_resume(self):
         chat = Chat(io.BytesIO())
         sid = chat.attach("session/new", self.params)["sessionId"]

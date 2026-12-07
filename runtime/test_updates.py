@@ -8,6 +8,25 @@ import update_runtime as updater
 
 
 class RuntimeUpdates(unittest.TestCase):
+    def test_bridge_keeps_every_usage_event_and_unknown_credit_fields(self):
+        import freehand.copilot_bridge as bridge
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "copilot_bridge.py"
+            copy.write_bytes(Path(bridge.__file__).read_bytes())
+            updater.preserve_usage_events(copy)
+            once = copy.read_bytes()
+            updater.preserve_usage_events(copy)
+            self.assertEqual(copy.read_bytes(), once)
+            scope = dict(vars(bridge))
+            exec(compile(once, str(copy), "exec"), scope)
+            turn = scope["Turn"](lambda event: None)
+            turn.event({"type":"assistant.turn_start","data":{}})
+            events = [{"copilotUsage":{"totalNanoAiu":0},"unknown":False},{"outputTokens":12}]
+            for data in events:
+                turn.event({"type":"assistant.usage", "data":data})
+            self.assertEqual(turn.usage["copilot_usage_events"], events)
+            self.assertEqual(turn.usage["output_tokens"], 12)
+
     def test_update_activation_failure_and_offline(self):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = Path(tmp)

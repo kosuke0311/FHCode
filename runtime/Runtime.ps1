@@ -116,6 +116,8 @@ try {
             if ($slot -notmatch '^versions/[0-9.]+-[0-9a-f]{32}$') {throw 'Invalid Freehand runtime selection.'}
             $python=Join-Path $runtime "$slot/python.exe"
         }
+        & $python (Join-Path $root 'update_runtime.py') --preserve-copilot-usage
+        Check-Exit 'Copilot usage metadata setup'
     } finally { $setupLock.Dispose() }
     if ($Action -eq 'Login' -and $Provider -eq 'ChatGPT') {
         & $python (Join-Path $root 'chatgpt_login.py')
